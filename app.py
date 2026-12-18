@@ -8,14 +8,15 @@ from data_loader import by_group, kpis, load_data
 st.set_page_config(page_title="OQA DPPM Dashboard", page_icon=":bar_chart:", layout="wide")
 
 BLUE, RED, GREEN, AMBER, GREY = "#1a73e8", "#d93025", "#188038", "#f9ab00", "#9aa0a6"
+GRID = "rgba(128,128,128,0.25)"
 TYPE_COLORS = ["#1a73e8", "#d93025", "#f9ab00", "#188038", "#9334e6", "#12b5cb", "#e8710a", "#5f6368", "#c2185b"]
 
 
 def style(fig, height=340):
-    fig.update_layout(height=height, margin=dict(l=10, r=10, t=40, b=10), plot_bgcolor="white",
+    fig.update_layout(height=height, margin=dict(l=10, r=10, t=40, b=10), plot_bgcolor="rgba(0,0,0,0)",
                       legend=dict(orientation="h", y=-0.2), font=dict(size=13))
     fig.update_xaxes(showgrid=False)
-    fig.update_yaxes(gridcolor="#e8eaed")
+    fig.update_yaxes(gridcolor=GRID)
     return fig
 
 
@@ -63,67 +64,60 @@ tab1, tab2, tab3 = st.tabs(["Overview", "Defects", "Lots & open items"])
 
 # ---------------------------------------------------------------- overview
 with tab1:
-    # ---- charts in the same layout as the Excel report -----------------
+    # ---- DPPM charts (same layout as the Excel report) ----------------------
     MODEL_COLORS = {"Carmel": "#4472C4", "Carmel 2D": "#C0504D", "Venice": "#9BBB59",
                     "Pebble beach": "#8064A2", "FB Lite2": "#4BACC6", "Oakmont2": "#F79646"}
     FY_MONTHS = [f"{m}-{y}" for m, y in [("Jul", 26), ("Aug", 26), ("Sep", 26), ("Oct", 26), ("Nov", 26), ("Dec", 26),
                                          ("Jan", 27), ("Feb", 27), ("Mar", 27), ("Apr", 27), ("May", 27), ("Jun", 27)]]
     bb = b.copy()
     bb["Mon"] = bb["Date"].dt.strftime("%b-%y")
-    wk_order = sorted(bb["WW"].unique())
+
+    hl, hr = st.columns([3, 1])
+    hl.subheader("DPPM trend")
+    view = hr.segmented_control("View", ["Weekly", "Monthly"], default="Weekly",
+                                label_visibility="collapsed", key="dppm_view") or "Weekly"
+    col = "WW" if view == "Weekly" else "Mon"
+    order = sorted(bb["WW"].unique()) if view == "Weekly" else FY_MONTHS
+    xtitle = "FY2027 Work Week" if view == "Weekly" else "FY2027 Month"
 
     def kfmt(v):
         return f"{v/1000:,.1f}K" if v else ""
 
-    def per_model(col, order):
-        g = bb.groupby([col, "Model"]).agg(d=("Qty Defects", "sum"), s=("Sample Inspected", "sum")).reset_index()
-        g["DPPM"] = g["d"] / g["s"].where(g["s"] > 0) * 1e6
+    def base(fig, title, height=440):
+        fig.update_layout(title=dict(text=title, x=0, font=dict(size=16)), height=height,
+                          plot_bgcolor="rgba(0,0,0,0)", margin=dict(l=10, r=10, t=60, b=40),
+                          yaxis=dict(title="DPPM", rangemode="tozero", gridcolor=GRID, tickformat="~s", zeroline=False),
+                          xaxis=dict(type="category", title=xtitle, showgrid=False, tickangle=-90 if view == "Weekly" else 0),
+                          hoverlabel=dict(font_size=13))
+        if target:
+            fig.add_hline(y=target, line_dash="dash", line_color=RED, annotation_text=f"Target {target:,}",
+                          annotation_position="top left")
+        return fig
+
+    g = bb.groupby([col, "Model"]).agg(d=("Qty Defects", "sum"), s=("Sample Inspected", "sum")).reset_index()
+    g["DPPM"] = g["d"] / g["s"].where(g["s"] > 0) * 1e6
+    tot = bb.groupby(col).agg(d=("Qty Defects", "sum"), s=("Sample Inspected", "sum"))
+    tot_v = (tot["d"] / tot["s"].where(tot["s"] > 0) * 1e6).reindex(order)
+
+    l, r = st.columns([2.6, 1.4])
+    with l:
         fig = go.Figure()
         for m in [m for m in MODEL_COLORS if m in set(g["Model"])] + sorted(set(g["Model"]) - set(MODEL_COLORS)):
             x = g[g["Model"] == m].set_index(col)["DPPM"].reindex(order)
+            kw = dict(text=[kfmt(v) if pd.notna(v) else "" for v in x], textposition="outside",
+                      textfont=dict(size=10), textangle=-90, cliponaxis=False) if view == "Monthly" else {}
             fig.add_bar(x=order, y=x, name=m, marker_color=MODEL_COLORS.get(m, GREY),
-                        text=[kfmt(v) if pd.notna(v) else "" for v in x], textposition="outside",
-                        textfont=dict(size=10, color="#333"), textangle=-90, cliponaxis=False)
-        fig.update_layout(barmode="group", bargap=0.15, bargroupgap=0.02, plot_bgcolor="white",
-                          legend=dict(orientation="v", x=1.01, y=0.5, font=dict(size=11)), margin=dict(l=10, r=10, t=50, b=40),
-                          yaxis=dict(title="DPPM", rangemode="tozero", gridcolor="#e8eaed", tickformat="~s"),
-                          xaxis=dict(type="category", showgrid=False, tickangle=-90))
-        if target:
-            fig.add_hline(y=target, line_dash="dash", line_color=RED)
-        return fig
-
-    def overall(col, order, title, xtitle):
-        g = bb.groupby(col).agg(d=("Qty Defects", "sum"), s=("Sample Inspected", "sum"))
-        v = (g["d"] / g["s"].where(g["s"] > 0) * 1e6).reindex(order)
-        fig = go.Figure(go.Bar(x=order, y=v, marker_color="#C55A11",
-                               text=[kfmt(x) if pd.notna(x) else "" for x in v], textposition="outside",
-                               textfont=dict(size=9), cliponaxis=False))
-        fig.update_layout(title=dict(text=title, x=0.5, font=dict(size=14)), bargap=0.3, plot_bgcolor="white",
-                          margin=dict(l=10, r=10, t=50, b=40), showlegend=False,
-                          yaxis=dict(title="DPPM", rangemode="tozero", gridcolor="#e8eaed", tickformat="~s"),
-                          xaxis=dict(type="category", title=xtitle, showgrid=False, tickangle=-90, dtick=1))
-        if target:
-            fig.add_hline(y=target, line_dash="dash", line_color=RED)
-        return fig
-
-    l, r = st.columns([2.6, 1.4])
-    with l:
-        fig = per_model("WW", wk_order)
-        fig.update_layout(title=dict(text="DPPM by Model \u2014 Weekly (FY2027)", x=0.5, font=dict(size=14)), height=460)
-        st.plotly_chart(fig)
+                        hovertemplate="%{x}<br>" + m + ": %{y:,.0f} DPPM<extra></extra>", **kw)
+        fig.update_layout(barmode="group", bargap=0.18, bargroupgap=0.03,
+                          legend=dict(orientation="h", y=1.08, x=0, font=dict(size=12)))
+        st.plotly_chart(base(fig, f"DPPM by Model \u2014 {view}"))
     with r:
-        fig = overall("WW", wk_order, "Overall DPPM \u2014 Weekly", "FY2027 Work Week")
-        fig.update_layout(height=460)
-        st.plotly_chart(fig)
-    l, r = st.columns([2.6, 1.4])
-    with l:
-        fig = per_model("Mon", FY_MONTHS)
-        fig.update_layout(title=dict(text="DPPM by Model \u2014 Monthly (FY2027)", x=0.5, font=dict(size=14)), height=460)
-        st.plotly_chart(fig)
-    with r:
-        fig = overall("Mon", FY_MONTHS, "Overall DPPM \u2014 Monthly", "FY2027 Month")
-        fig.update_layout(height=460)
-        st.plotly_chart(fig)
+        fig = go.Figure(go.Bar(x=order, y=tot_v, marker_color="#C55A11",
+                               text=[kfmt(x) if pd.notna(x) else "" for x in tot_v], textposition="outside",
+                               textfont=dict(size=11), textangle=-90, cliponaxis=False,
+                               hovertemplate="%{x}<br>%{y:,.0f} DPPM<extra></extra>"))
+        fig.update_layout(bargap=0.3, showlegend=False, xaxis_tickangle=-90)
+        st.plotly_chart(base(fig, f"Overall DPPM \u2014 {view}"))
 
     st.divider()
     wk = by_group(b, "WW")
