@@ -37,8 +37,21 @@ def _read_sheet() -> dict:
     import gspread
     from google.oauth2.service_account import Credentials
 
+    if "gcp_service_account" not in st.secrets or "sheet_id" not in st.secrets:
+        st.error("Secrets are missing `sheet_id` or the `[gcp_service_account]` section. "
+                 "Open Manage app > Settings > Secrets and paste the template from the README.")
+        st.stop()
+    info = dict(st.secrets["gcp_service_account"])
+    needed = ["type", "project_id", "private_key_id", "private_key", "client_email", "client_id", "token_uri"]
+    empty = [k for k in needed if not str(info.get(k, "")).strip() or str(info.get(k)).strip() in ("...", "<from the JSON>")]
+    if empty:
+        st.error("These fields in [gcp_service_account] are missing or still a placeholder: "
+                 + ", ".join(f"`{k}`" for k in empty)
+                 + ". Fix them in Manage app > Settings > Secrets, then Save. "
+                 + "Fields found: " + ", ".join(f"`{k}`" for k in info))
+        st.stop()
     creds = Credentials.from_service_account_info(
-        dict(st.secrets["gcp_service_account"]),
+        info,
         scopes=["https://www.googleapis.com/auth/spreadsheets.readonly"],
     )
     sh = gspread.authorize(creds).open_by_key(st.secrets["sheet_id"])
