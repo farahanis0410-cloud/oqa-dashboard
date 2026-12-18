@@ -316,6 +316,10 @@ with tab2:
         st.write("")
 
         cats = list(tt.index)
+        try:   # category selected on the previous run, used to highlight it
+            hi = next((p["x"] for p in st.session_state["pareto_chart"]["selection"]["points"] if p.get("x") in cats), None)
+        except Exception:
+            hi = None
         fig = make_subplots(specs=[[{"secondary_y": True}]])
         fig.add_bar(x=cats, y=tt["prev"], width=0.84, marker=dict(color="rgba(0,0,0,0)"), showlegend=False,
                     customdata=tt[["prev"]].values, hovertemplate="<b>%{x}</b><br>Previous: %{y:,.0f}<extra></extra>")
@@ -347,12 +351,14 @@ with tab2:
         fig.update_yaxes(title_text="Cumulative %", range=[0, 105], tickvals=[0, 20, 40, 60, 80, 100], showgrid=False,
                          secondary_y=True)
         fig.update_xaxes(tickangle=-40, showgrid=False, type="category")
+        fig.update_traces(selected=dict(marker=dict(opacity=1)), unselected=dict(marker=dict(opacity=1)))
         fig.update_layout(barmode="overlay", height=600, margin=dict(l=10, r=10, t=50, b=10),
                           plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)", font=dict(size=13, family=FONT),
                           legend=dict(orientation="h", y=1.1, x=0), clickmode="event+select")
         with card(f"Pareto of {level.lower()}s \u00b7 top {len(tt)} of {len(pt)}",
                   "Solid bars = this period, dashed outline = previous period of the same length. "
-                  "Red = went up, green = went down. Click a bar to see the details below."):
+                  "Red = went up, green = went down. "
+                  + (f"<b>Selected: {hi}</b> (details below)." if hi else "Click a bar to see the details below.")):
             ev = st.plotly_chart(fig, key="pareto_chart", on_select="rerun", selection_mode="points")
 
         sel = None
@@ -374,8 +380,7 @@ with tab2:
             with r, card("Defect records \u00b7 this period", f"{len(sc):,} records, newest first."):
                 rec = sc[["Date", "Lot ID", "Model", "Round", "Defect Type", "Defect", "Qty"]].sort_values("Date", ascending=False)
                 show_table(rec, height=330)
-            if st.button("Clear selection"):
-                st.rerun()
+            st.button("Clear selection", on_click=lambda: st.session_state.pop("pareto_chart", None))
         else:
             section("Pareto table", "click a bar above to drill down")
             tab = pt.reset_index().rename(columns={level: level, "cur": "This period", "prev": "Previous period",
