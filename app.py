@@ -63,33 +63,76 @@ tab1, tab2, tab3 = st.tabs(["Overview", "Defects", "Lots & open items"])
 
 # ---------------------------------------------------------------- overview
 with tab1:
+    # ---- charts in the same layout as the Excel report -----------------
+    MODEL_COLORS = {"Carmel": "#4472C4", "Carmel 2D": "#C0504D", "Venice": "#9BBB59",
+                    "Pebble beach": "#8064A2", "FB Lite2": "#4BACC6", "Oakmont2": "#F79646"}
+    FY_MONTHS = [f"{m}-{y}" for m, y in [("Jul", 26), ("Aug", 26), ("Sep", 26), ("Oct", 26), ("Nov", 26), ("Dec", 26),
+                                         ("Jan", 27), ("Feb", 27), ("Mar", 27), ("Apr", 27), ("May", 27), ("Jun", 27)]]
+    bb = b.copy()
+    bb["Mon"] = bb["Date"].dt.strftime("%b-%y")
+    wk_order = sorted(bb["WW"].unique())
+
+    def kfmt(v):
+        return f"{v/1000:,.1f}K" if v else ""
+
+    def per_model(col, order):
+        g = bb.groupby([col, "Model"]).agg(d=("Qty Defects", "sum"), s=("Sample Inspected", "sum")).reset_index()
+        g["DPPM"] = g["d"] / g["s"].where(g["s"] > 0) * 1e6
+        fig = go.Figure()
+        for m in [m for m in MODEL_COLORS if m in set(g["Model"])] + sorted(set(g["Model"]) - set(MODEL_COLORS)):
+            x = g[g["Model"] == m].set_index(col)["DPPM"].reindex(order)
+            fig.add_bar(x=order, y=x, name=m, marker_color=MODEL_COLORS.get(m, GREY),
+                        text=[kfmt(v) if pd.notna(v) else "" for v in x], textposition="outside",
+                        textfont=dict(size=10, color="#333"), textangle=-90, cliponaxis=False)
+        fig.update_layout(barmode="group", bargap=0.15, bargroupgap=0.02, plot_bgcolor="white",
+                          legend=dict(orientation="v", x=1.01, y=0.5, font=dict(size=11)), margin=dict(l=10, r=10, t=50, b=40),
+                          yaxis=dict(title="DPPM", rangemode="tozero", gridcolor="#e8eaed", tickformat="~s"),
+                          xaxis=dict(type="category", showgrid=False, tickangle=-90))
+        if target:
+            fig.add_hline(y=target, line_dash="dash", line_color=RED)
+        return fig
+
+    def overall(col, order, title, xtitle):
+        g = bb.groupby(col).agg(d=("Qty Defects", "sum"), s=("Sample Inspected", "sum"))
+        v = (g["d"] / g["s"].where(g["s"] > 0) * 1e6).reindex(order)
+        fig = go.Figure(go.Bar(x=order, y=v, marker_color="#C55A11",
+                               text=[kfmt(x) if pd.notna(x) else "" for x in v], textposition="outside",
+                               textfont=dict(size=9), cliponaxis=False))
+        fig.update_layout(title=dict(text=title, x=0.5, font=dict(size=14)), bargap=0.3, plot_bgcolor="white",
+                          margin=dict(l=10, r=10, t=50, b=40), showlegend=False,
+                          yaxis=dict(title="DPPM", rangemode="tozero", gridcolor="#e8eaed", tickformat="~s"),
+                          xaxis=dict(type="category", title=xtitle, showgrid=False, tickangle=-90, dtick=1))
+        if target:
+            fig.add_hline(y=target, line_dash="dash", line_color=RED)
+        return fig
+
+    l, r = st.columns([2.6, 1.4])
+    with l:
+        fig = per_model("WW", wk_order)
+        fig.update_layout(title=dict(text="DPPM by Model \u2014 Weekly (FY2027)", x=0.5, font=dict(size=14)), height=460)
+        st.plotly_chart(fig)
+    with r:
+        fig = overall("WW", wk_order, "Overall DPPM \u2014 Weekly", "FY2027 Work Week")
+        fig.update_layout(height=460)
+        st.plotly_chart(fig)
+    l, r = st.columns([2.6, 1.4])
+    with l:
+        fig = per_model("Mon", FY_MONTHS)
+        fig.update_layout(title=dict(text="DPPM by Model \u2014 Monthly (FY2027)", x=0.5, font=dict(size=14)), height=460)
+        st.plotly_chart(fig)
+    with r:
+        fig = overall("Mon", FY_MONTHS, "Overall DPPM \u2014 Monthly", "FY2027 Month")
+        fig.update_layout(height=460)
+        st.plotly_chart(fig)
+
+    st.divider()
     wk = by_group(b, "WW")
+    md = by_group(b, "Model").sort_values("LAR %", ascending=False)
     l, r = st.columns(2)
     with l:
-        fig = make_subplots(specs=[[{"secondary_y": True}]])
-        fig.add_bar(x=wk["WW"], y=wk["lots"], name="Lots inspected", marker_color="#d2e3fc", secondary_y=True)
-        fig.add_scatter(x=wk["WW"], y=wk["DPPM"], name="DPPM", mode="lines+markers", line=dict(color=BLUE, width=3))
-        if target:
-            fig.add_hline(y=target, line_dash="dash", line_color=RED, annotation_text=f"Target {target:,}")
-        fig.update_yaxes(title_text="DPPM", rangemode="tozero", secondary_y=False)
-        fig.update_yaxes(title_text="Lots", rangemode="tozero", secondary_y=True, showgrid=False)
-        fig.update_layout(title="DPPM by work week")
-        st.plotly_chart(style(fig))
-    with r:
         fig = go.Figure(go.Scatter(x=wk["WW"], y=wk["LAR %"], mode="lines+markers", line=dict(color=GREEN, width=3)))
         fig.update_yaxes(title_text="LAR %", range=[0, 100])
         fig.update_layout(title="LAR % (first-time pass) by work week")
-        st.plotly_chart(style(fig))
-
-    l, r = st.columns(2)
-    md = by_group(b, "Model").sort_values("DPPM", ascending=False)
-    with l:
-        fig = go.Figure(go.Bar(x=md["Model"], y=md["DPPM"], marker_color=BLUE,
-                               text=md["DPPM"].map("{:,.0f}".format), textposition="outside"))
-        if target:
-            fig.add_hline(y=target, line_dash="dash", line_color=RED)
-        fig.update_yaxes(rangemode="tozero")
-        fig.update_layout(title="DPPM by model")
         st.plotly_chart(style(fig))
     with r:
         fig = go.Figure(go.Bar(x=md["Model"], y=md["LAR %"], marker_color=GREEN,
@@ -98,10 +141,10 @@ with tab1:
         fig.update_layout(title="LAR % by model")
         st.plotly_chart(style(fig))
 
-    mo = by_group(b, "Month")
+    mo = by_group(bb, "Mon")
     fig = make_subplots(specs=[[{"secondary_y": True}]])
-    fig.add_bar(x=mo["Month"], y=mo["defects"], name="Defects", marker_color="#fad2cf")
-    fig.add_scatter(x=mo["Month"], y=mo["DPPM"], name="DPPM", mode="lines+markers",
+    fig.add_bar(x=mo["Mon"], y=mo["defects"], name="Defects", marker_color="#fad2cf")
+    fig.add_scatter(x=mo["Mon"], y=mo["DPPM"], name="DPPM", mode="lines+markers",
                     line=dict(color=RED, width=3), secondary_y=True)
     fig.update_yaxes(rangemode="tozero")
     fig.update_layout(title="Monthly defects and DPPM")
