@@ -8,9 +8,12 @@ secondaryBackgroundColor = "#f1f3f4"
 textColor = "#202124"
 
 [theme.dark]
-backgroundColor = "#0e1117"
-secondaryBackgroundColor = "#1c2230"
+backgroundColor = "#242a38"
+secondaryBackgroundColor = "#2f3647"
 textColor = "#e8eaed"
 
 [server]
 headless = true
+
+[client]
+toolbarMode = "minimal"

@@ -5,7 +5,7 @@ from plotly.subplots import make_subplots
 
 from data_loader import by_group, kpis, load_data
 
-st.set_page_config(page_title="OQA DPPM Dashboard", page_icon=":bar_chart:", layout="wide")
+st.set_page_config(page_title="OQA DPPM Dashboard", page_icon=":bar_chart:", layout="wide", initial_sidebar_state="collapsed")
 
 BLUE, RED, GREEN, AMBER, GREY = "#1a73e8", "#d93025", "#188038", "#f9ab00", "#9aa0a6"
 GRID = "rgba(128,128,128,0.25)"
@@ -23,12 +23,12 @@ def style(fig, height=340):
 # ---------------------------------------------------------------- data + filters
 batches_all, defects_all = load_data()
 
-st.title("OQA Inspection Dashboard")
-st.caption("DPPM, lot acceptance and defects from the OQA inspection app. Data refreshes every 5 minutes.")
-
-with st.sidebar:
-    st.header("Filters")
-    dmin, dmax = batches_all["Date"].min().date(), batches_all["Date"].max().date()
+dmin, dmax = batches_all["Date"].min().date(), batches_all["Date"].max().date()
+th, tf = st.columns([5, 1], vertical_alignment="center")
+with th:
+    st.title("OQA Inspection Dashboard")
+    st.caption("DPPM, lot acceptance and defects from the OQA inspection app. Data refreshes every 5 minutes.")
+with tf.popover("Filters", icon=":material/tune:", use_container_width=True):
     picked = st.date_input("Date range", (dmin, dmax), min_value=dmin, max_value=dmax)
     d_from, d_to = (picked if isinstance(picked, (tuple, list)) and len(picked) == 2 else (dmin, dmax))
     models = st.multiselect("Model", sorted(batches_all["Model"].unique()))
