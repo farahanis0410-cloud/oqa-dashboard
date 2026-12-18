@@ -1,16 +1,16 @@
 [theme]
-primaryColor = "#1a73e8"
+primaryColor = "#4a56c4"
 font = "sans serif"
 
 [theme.light]
 backgroundColor = "#ffffff"
-secondaryBackgroundColor = "#f1f3f4"
-textColor = "#202124"
+secondaryBackgroundColor = "#f4f6fb"
+textColor = "#0f172a"
 
 [theme.dark]
-backgroundColor = "#242a38"
-secondaryBackgroundColor = "#2f3647"
-textColor = "#e8eaed"
+backgroundColor = "#0b1020"
+secondaryBackgroundColor = "#131b30"
+textColor = "#e6eaf5"
 
 [server]
 headless = true
