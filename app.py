@@ -321,8 +321,6 @@ with tab2:
         except Exception:
             hi = None
         fig = make_subplots(specs=[[{"secondary_y": True}]])
-        fig.add_bar(x=cats, y=tt["prev"], width=0.84, marker=dict(color="rgba(0,0,0,0)"), showlegend=False,
-                    customdata=tt[["prev"]].values, hovertemplate="<b>%{x}</b><br>Previous: %{y:,.0f}<extra></extra>")
         for i, v in enumerate(tt["prev"]):
             if v > 0:
                 fig.add_shape(type="rect", x0=i - 0.42, x1=i + 0.42, y0=0, y1=v, layer="below",
@@ -335,7 +333,7 @@ with tab2:
                 continue
             labels = [f"<b>{c:,.0f}</b><br>" + (f"{'\u25b2' if ch > 0 else '\u25bc'} {abs(p):.0f}%" if pd.notna(p) and ch != 0
                                                  else ("NEW" if ch != 0 else "\u2013")) for c, ch, p in zip(t["cur"], t["chg"], t["pct"])]
-            fig.add_bar(x=list(t.index), y=t["cur"], name=name, marker_color=colr, width=0.5, text=labels,
+            fig.add_bar(x=list(t.index), y=t["cur"], name=name, marker_color=colr, width=0.62, text=labels,
                         textposition="outside", textfont=dict(size=10), cliponaxis=False,
                         customdata=t[["prev", "chg", "share"]].values,
                         hovertemplate="<b>%{x}</b><br>This period: %{y:,.0f}<br>Previous: %{customdata[0]:,.0f}"
@@ -350,8 +348,9 @@ with tab2:
         fig.update_yaxes(title_text="Defect quantity", rangemode="tozero", gridcolor=GRID, zeroline=False, secondary_y=False)
         fig.update_yaxes(title_text="Cumulative %", range=[0, 105], tickvals=[0, 20, 40, 60, 80, 100], showgrid=False,
                          secondary_y=True)
-        fig.update_xaxes(tickangle=-40, showgrid=False, type="category")
-        fig.update_traces(selected=dict(marker=dict(opacity=1)), unselected=dict(marker=dict(opacity=1)))
+        fig.update_xaxes(tickangle=-40, showgrid=False, type="category", categoryorder="array", categoryarray=cats)
+        fig.update_traces(selector=dict(type="bar"), unselected=dict(marker=dict(opacity=0.3)))
+        fig.update_traces(selector=dict(type="scatter"), unselected=dict(marker=dict(opacity=1)))
         fig.update_layout(barmode="overlay", height=600, margin=dict(l=10, r=10, t=50, b=10),
                           plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)", font=dict(size=13, family=FONT),
                           legend=dict(orientation="h", y=1.1, x=0), clickmode="event+select")
