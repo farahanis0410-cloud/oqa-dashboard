@@ -58,6 +58,9 @@ button[data-baseweb="tab"][aria-selected="true"], button[data-baseweb="tab"][ari
           border-bottom: 1px solid color-mix(in srgb, currentColor 18%, transparent); white-space: nowrap; }
 .tbl td { text-align: center; padding: .5rem .5rem; border-bottom: 1px solid color-mix(in srgb, currentColor 8%, transparent); white-space: nowrap; }
 .tbl tbody tr:hover td { background: color-mix(in srgb, currentColor 5%, transparent); }
+.pill { display: inline-block; min-width: 4.6rem; padding: .15rem .7rem; border-radius: 999px; font-size: .8rem; font-weight: 600; }
+.pill.ok { background: rgba(34,197,94,.18); color: #16a34a; }
+.pill.bad { background: rgba(239,68,68,.18); color: #dc2626; }
 .tn { font-size: .8rem; opacity: .7; margin-top: .3rem; }
 </style>
 """, unsafe_allow_html=True)
@@ -96,6 +99,8 @@ def show_table(df, fmt=None, height=420, max_rows=1500):
     def cell(col, v):
         if v is None or (not isinstance(v, str) and pd.isna(v)):
             return ""
+        if col == "Status" and str(v) in ("Open", "Closed"):
+            return f'<span class="pill {"ok" if v == "Closed" else "bad"}">{v}</span>'
         if col in fmt:
             return _h.escape(fmt[col](v))
         if hasattr(v, "strftime"):
