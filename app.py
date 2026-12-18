@@ -177,8 +177,7 @@ with tab1:
     tot = bb.groupby(col).agg(d=("Qty Defects", "sum"), s=("Sample Inspected", "sum"))
     tot_v = (tot["d"] / tot["s"].where(tot["s"] > 0) * 1e6).reindex(order)
 
-    l, r = st.columns([2.6, 1.4])
-    with l, card(f"DPPM by model \u00b7 {view.lower()}", "Defective parts per million for each model. Hover a bar for the exact value."):
+    with card(f"DPPM by model \u00b7 {view.lower()}", "Defective parts per million for each model. Hover a bar for the exact value."):
         fig = go.Figure()
         for m in [m for m in MODEL_COLORS if m in set(g["Model"])] + sorted(set(g["Model"]) - set(MODEL_COLORS)):
             x = g[g["Model"] == m].set_index(col)["DPPM"].reindex(order)
@@ -189,12 +188,12 @@ with tab1:
         fig.update_layout(barmode="group", bargap=0.18, bargroupgap=0.03,
                           legend=dict(orientation="h", y=1.1, x=0, font=dict(size=12)))
         st.plotly_chart(base(fig))
-    with r, card(f"Overall DPPM \u00b7 {view.lower()}", "All models combined."):
+    with card(f"Overall DPPM \u00b7 {view.lower()}", "All models combined."):
         fig = go.Figure(go.Bar(x=order, y=tot_v, marker_color="#C55A11",
                                text=[kfmt(x) if pd.notna(x) else "" for x in tot_v], textposition="outside",
                                textfont=dict(size=11), textangle=-90, cliponaxis=False,
                                hovertemplate="%{x}<br>%{y:,.0f} DPPM<extra></extra>"))
-        fig.update_layout(bargap=0.3, showlegend=False, xaxis_tickangle=-90)
+        fig.update_layout(bargap=0.3, showlegend=False, xaxis_tickangle=-90 if view == "Weekly" else 0)
         st.plotly_chart(base(fig))
 
     section("Lot acceptance", "LAR = lots accepted on Fresh / lots inspected")
@@ -226,7 +225,9 @@ with tab2:
         st.info("No defects in the selected batches.")
     else:
         c1, c2 = st.columns([1, 2])
-        level = c1.segmented_control("Pareto by", ["Defect", "Defect Type"], default="Defect") or "Defect"
+        c1.markdown('<div style="font-size:.9rem;margin-bottom:.35rem">Pareto by</div>', unsafe_allow_html=True)
+        level = c1.segmented_control("Pareto by", ["Defect", "Defect Type"], default="Defect",
+                                     label_visibility="collapsed") or "Defect"
         top = c2.slider("Show top", 5, 40, 15)
         p = d.groupby(level)["Qty"].sum().sort_values(ascending=False)
         cum = p.cumsum() / p.sum() * 100
