@@ -51,6 +51,14 @@ button[data-baseweb="tab"][aria-selected="true"], button[data-baseweb="tab"][ari
 [data-testid="stButtonGroup"] button { border-radius: 999px !important; border: 0 !important; background: transparent !important; font-weight: 600; padding: .3rem 1rem; }
 [data-testid="stButtonGroup"] button[kind="segmented_controlActive"], [data-testid="stButtonGroup"] button[aria-checked="true"] { background: #4a56c4 !important; color: #fff !important; }
 [data-testid="stButtonGroup"] button[kind="segmented_controlActive"] p { color: #fff !important; }
+.tw { overflow: auto; border: 1px solid color-mix(in srgb, currentColor 14%, transparent); border-radius: 12px; }
+.tbl { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.tbl th { position: sticky; top: 0; background: color-mix(in srgb, currentColor 8%, var(--background-color, transparent)); backdrop-filter: blur(6px);
+          text-align: center; font-weight: 600; font-size: .78rem; letter-spacing: .03em; text-transform: uppercase; padding: .6rem .5rem;
+          border-bottom: 1px solid color-mix(in srgb, currentColor 18%, transparent); white-space: nowrap; }
+.tbl td { text-align: center; padding: .5rem .5rem; border-bottom: 1px solid color-mix(in srgb, currentColor 8%, transparent); white-space: nowrap; }
+.tbl tbody tr:hover td { background: color-mix(in srgb, currentColor 5%, transparent); }
+.tn { font-size: .8rem; opacity: .7; margin-top: .3rem; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -78,6 +86,31 @@ def kpi(label, value, dot, unit="", sub="", hl=False, color=None, bar=None, tip=
     br = f'<div class="bar"><i style="width:{max(0, min(bar, 100)):.0f}%"></i></div>' if bar is not None else ""
     return (f'<div class="kpi{" hl" if hl else ""}" title="{tip}"><div class="l"><span class="d" style="background:{dot}"></span>'
             f'{label}</div><div class="v"{vs}>{value}{u}</div>{s}{br}</div>')
+
+
+def show_table(df, fmt=None, height=420, max_rows=1500):
+    """Centred HTML table (headers and cells), scrollable with a sticky header."""
+    import html as _h
+    fmt = fmt or {}
+
+    def cell(col, v):
+        if v is None or (not isinstance(v, str) and pd.isna(v)):
+            return ""
+        if col in fmt:
+            return _h.escape(fmt[col](v))
+        if hasattr(v, "strftime"):
+            return v.strftime("%d-%b-%y")
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            return f"{v:,.0f}" if float(v).is_integer() else f"{v:,.1f}"
+        return _h.escape(str(v))
+
+    cols = list(df.columns)
+    head = "".join(f"<th>{_h.escape(str(c))}</th>" for c in cols)
+    body = "".join("<tr>" + "".join(f"<td>{cell(c, v)}</td>" for c, v in zip(cols, row)) + "</tr>"
+                   for row in df.head(max_rows).itertuples(index=False, name=None))
+    note = f'<div class="tn">Showing the first {max_rows:,} of {len(df):,} rows.</div>' if len(df) > max_rows else ""
+    st.markdown(f'<div class="tw" style="max-height:{height}px"><table class="tbl"><thead><tr>{head}</tr></thead>'
+                f'<tbody>{body}</tbody></table></div>{note}', unsafe_allow_html=True)
 
 
 def style(fig, height=340):
@@ -111,11 +144,13 @@ with c_flt.popover("More filters", icon=":material/tune:", use_container_width=T
     status = st.multiselect("Status", ["Open", "Closed"])
     target = st.number_input("DPPM target (optional, 0 = none)", min_value=0, value=0, step=1000)
 
-b = batches_all[(batches_all["Date"].dt.date >= d_from) & (batches_all["Date"].dt.date <= d_to)]
+b_nd = batches_all                      # filters without the date range (used to compare with earlier periods)
 for col, sel in (("Model", models), ("Quarter", quarters), ("Month", months), ("Inspector", inspectors), ("Status", status)):
     if sel:
-        b = b[b[col].isin(sel)]
+        b_nd = b_nd[b_nd[col].isin(sel)]
+b = b_nd[(b_nd["Date"].dt.date >= d_from) & (b_nd["Date"].dt.date <= d_to)]
 d = defects_all[defects_all["Lot ID"].isin(b["Lot ID"])]
+d_nd = defects_all[defects_all["Lot ID"].isin(b_nd["Lot ID"])]
 
 if b.empty:
     st.warning("No batches match the filters.")
@@ -221,30 +256,136 @@ with tab1:
 
 # ---------------------------------------------------------------- defects
 with tab2:
-    if d.empty:
-        st.info("No defects in the selected batches.")
-    else:
-        c1, c2 = st.columns([1, 2])
-        c1.markdown('<div style="font-size:.9rem;margin-bottom:.35rem">Pareto by</div>', unsafe_allow_html=True)
-        level = c1.segmented_control("Pareto by", ["Defect", "Defect Type"], default="Defect",
-                                     label_visibility="collapsed") or "Defect"
-        top = c2.slider("Show top", 5, 40, 15)
-        p = d.groupby(level)["Qty"].sum().sort_values(ascending=False)
-        cum = p.cumsum() / p.sum() * 100
-        p_top, cum_top = p.head(top), cum.head(top)
-        fig = make_subplots(specs=[[{"secondary_y": True}]])
-        fig.add_bar(x=p_top.index, y=p_top.values, name="Qty", marker_color=BLUE)
-        fig.add_scatter(x=cum_top.index, y=cum_top.values, name="Cumulative %", mode="lines+markers",
-                        line=dict(color=RED, width=2), secondary_y=True)
-        fig.add_hline(y=80, line_dash="dot", line_color=GREY, secondary_y=True)
-        fig.update_yaxes(title_text="Qty", secondary_y=False)
-        fig.update_yaxes(title_text="Cumulative %", range=[0, 105], tickvals=[0, 20, 40, 60, 80, 100], secondary_y=True, showgrid=False)
-        fig.update_xaxes(tickangle=-40)
-        fig = style(fig, 520)
-        fig.update_layout(margin=dict(l=10, r=10, t=40, b=150), legend=dict(orientation="h", y=1.08, x=0))
-        with card(f"Pareto of defects (top {top} of {len(p)})", "Bars: defect quantity. Line: cumulative share, dotted line marks 80%."):
-            st.plotly_chart(fig)
+    from datetime import timedelta
 
+    def lbl(c, text):
+        c.markdown(f'<div style="font-size:.9rem;margin-bottom:.35rem">{text}</div>', unsafe_allow_html=True)
+
+    k1, k2, k3 = st.columns([1.2, 1.4, 2.6])
+    lbl(k1, "Pareto by")
+    level = k1.segmented_control("Pareto by", ["Defect", "Defect Type"], default="Defect",
+                                 label_visibility="collapsed", key="plevel") or "Defect"
+    lbl(k2, "Compare last")
+    plen = k2.segmented_control("Compare last", ["1 week", "2 weeks", "4 weeks"], default="2 weeks",
+                                label_visibility="collapsed", key="plen") or "2 weeks"
+    top = k3.slider("Show top", 5, 40, 15)
+
+    days = {"1 week": 7, "2 weeks": 14, "4 weeks": 28}[plen]
+    cur_s, cur_e = d_to - timedelta(days=days - 1), d_to
+    prev_e = cur_s - timedelta(days=1)
+    prev_s = prev_e - timedelta(days=days - 1)
+
+    dd = d_nd.assign(_d=d_nd["Date"].dt.date)
+    cur = dd[(dd["_d"] >= cur_s) & (dd["_d"] <= cur_e)]
+    prev = dd[(dd["_d"] >= prev_s) & (dd["_d"] <= prev_e)]
+    bd = b_nd["Date"].dt.date
+    smp_c = b_nd.loc[(bd >= cur_s) & (bd <= cur_e), "Sample Inspected"].sum()
+    smp_p = b_nd.loc[(bd >= prev_s) & (bd <= prev_e), "Sample Inspected"].sum()
+    dppm_c = cur["Qty"].sum() / smp_c * 1e6 if smp_c else 0
+    dppm_p = prev["Qty"].sum() / smp_p * 1e6 if smp_p else 0
+
+    period_txt = f"{cur_s:%d %b} \u2013 {cur_e:%d %b %Y}  vs  {prev_s:%d %b} \u2013 {prev_e:%d %b}"
+    section("Defect Pareto", period_txt)
+
+    if cur.empty:
+        st.info("No defects in the selected period. Change the date range (its end date sets the period).")
+    else:
+        pt = pd.DataFrame({"cur": cur.groupby(level)["Qty"].sum(), "prev": prev.groupby(level)["Qty"].sum()}).fillna(0)
+        pt = pt[(pt["cur"] > 0) | (pt["prev"] > 0)].sort_values(["cur", "prev"], ascending=False)
+        pt["chg"] = pt["cur"] - pt["prev"]
+        pt["pct"] = (pt["chg"] / pt["prev"].where(pt["prev"] > 0) * 100)
+        pt["share"] = pt["cur"] / pt["cur"].sum() * 100
+        pt["cum"] = pt["share"].cumsum()
+        tt = pt.head(top)
+
+        def delta_txt(v, p):
+            return f"{'\u25b2' if v > 0 else '\u25bc'} {abs(v):,.0f}% " if pd.notna(p) and v != 0 else ("NEW" if (v != 0) else "")
+
+        up, dn = pt.sort_values("chg", ascending=False).iloc[0], pt.sort_values("chg").iloc[0]
+        tot_c, tot_p = pt["cur"].sum(), pt["prev"].sum()
+        def pct_s(a, b_):
+            return "no previous data" if not b_ else f"{'\u25b2' if a > b_ else '\u25bc' if a < b_ else ''} {abs(a / b_ - 1) * 100:.0f}% vs previous"
+        st.markdown('<div class="kpis" style="grid-template-columns:repeat(4,1fr)">' + "".join([
+            kpi("Defects \u00b7 this period", f"{tot_c:,.0f}", "#3b82f6", hl=True, sub=f"previous {tot_p:,.0f} \u00b7 {pct_s(tot_c, tot_p)}"),
+            kpi("DPPM \u00b7 this period", f"{dppm_c:,.0f}", "#ef4444", sub=f"previous {dppm_p:,.0f} \u00b7 {pct_s(dppm_c, dppm_p)}"),
+            kpi("Biggest increase", f"+{up['chg']:,.0f}" if up["chg"] > 0 else "\u2013", "#ef4444",
+                color="#ef4444" if up["chg"] > 0 else None, sub=up.name if up["chg"] > 0 else "no increase"),
+            kpi("Biggest decrease", f"{dn['chg']:,.0f}" if dn["chg"] < 0 else "\u2013", "#22c55e",
+                color="#22c55e" if dn["chg"] < 0 else None, sub=dn.name if dn["chg"] < 0 else "no decrease"),
+        ]) + "</div>", unsafe_allow_html=True)
+        st.write("")
+
+        cats = list(tt.index)
+        fig = make_subplots(specs=[[{"secondary_y": True}]])
+        fig.add_bar(x=cats, y=tt["prev"], width=0.84, marker=dict(color="rgba(0,0,0,0)"), showlegend=False,
+                    customdata=tt[["prev"]].values, hovertemplate="<b>%{x}</b><br>Previous: %{y:,.0f}<extra></extra>")
+        for i, v in enumerate(tt["prev"]):
+            if v > 0:
+                fig.add_shape(type="rect", x0=i - 0.42, x1=i + 0.42, y0=0, y1=v, layer="below",
+                              line=dict(color="#94a3b8", width=1.6, dash="dash"), fillcolor="rgba(148,163,184,0.10)")
+        groups = [("Increased vs previous", tt["chg"] > 0, "#ef4444"), ("Decreased vs previous", tt["chg"] < 0, "#22c55e"),
+                  ("No change", tt["chg"] == 0, "#3b82f6")]
+        for name, mask, colr in groups:
+            t = tt[mask]
+            if t.empty:
+                continue
+            labels = [f"<b>{c:,.0f}</b><br>" + (f"{'\u25b2' if ch > 0 else '\u25bc'} {abs(p):.0f}%" if pd.notna(p) and ch != 0
+                                                 else ("NEW" if ch != 0 else "\u2013")) for c, ch, p in zip(t["cur"], t["chg"], t["pct"])]
+            fig.add_bar(x=list(t.index), y=t["cur"], name=name, marker_color=colr, width=0.5, text=labels,
+                        textposition="outside", textfont=dict(size=10), cliponaxis=False,
+                        customdata=t[["prev", "chg", "share"]].values,
+                        hovertemplate="<b>%{x}</b><br>This period: %{y:,.0f}<br>Previous: %{customdata[0]:,.0f}"
+                                      "<br>Change: %{customdata[1]:+,.0f}<br>Share: %{customdata[2]:.1f}%<extra></extra>")
+        fig.add_scatter(x=[None], y=[None], mode="lines", line=dict(color="#94a3b8", dash="dash", width=2),
+                        name="Previous period (dashed)")
+        fig.add_scatter(x=cats, y=tt["cum"], name="Cumulative % (this period)", mode="lines+markers",
+                        line=dict(color="#f59e0b", width=2.5), marker=dict(size=6), secondary_y=True,
+                        hovertemplate="%{x}<br>Cumulative: %{y:.1f}%<extra></extra>")
+        fig.add_hline(y=80, line_dash="dot", line_color=GREY, secondary_y=True, annotation_text="80%",
+                      annotation_position="right")
+        fig.update_yaxes(title_text="Defect quantity", rangemode="tozero", gridcolor=GRID, zeroline=False, secondary_y=False)
+        fig.update_yaxes(title_text="Cumulative %", range=[0, 105], tickvals=[0, 20, 40, 60, 80, 100], showgrid=False,
+                         secondary_y=True)
+        fig.update_xaxes(tickangle=-40, showgrid=False, type="category")
+        fig.update_layout(barmode="overlay", height=600, margin=dict(l=10, r=10, t=50, b=10),
+                          plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)", font=dict(size=13, family=FONT),
+                          legend=dict(orientation="h", y=1.1, x=0), clickmode="event+select")
+        with card(f"Pareto of {level.lower()}s \u00b7 top {len(tt)} of {len(pt)}",
+                  "Solid bars = this period, dashed outline = previous period of the same length. "
+                  "Red = went up, green = went down. Click a bar to see the details below."):
+            ev = st.plotly_chart(fig, key="pareto_chart", on_select="rerun", selection_mode="points")
+
+        sel = None
+        try:
+            pts = ev.selection.points
+            sel = next((p["x"] for p in pts if p.get("x") in pt.index), None)
+        except Exception:
+            pass
+
+        if sel:
+            section(f"Details: {sel}", period_txt)
+            sc, sp = cur[cur[level] == sel], prev[prev[level] == sel]
+            bm = pd.DataFrame({"This period": sc.groupby("Model")["Qty"].sum(), "Previous period": sp.groupby("Model")["Qty"].sum()}).fillna(0)
+            bm["Change"] = bm["This period"] - bm["Previous period"]
+            bm = bm.sort_values("This period", ascending=False).reset_index().rename(columns={"index": "Model"})
+            l, r = st.columns([1.5, 2])
+            with l, card("By model", "Quantity of this defect per model."):
+                show_table(bm, {"Change": lambda v: f"{v:+,.0f}"}, height=330)
+            with r, card("Defect records \u00b7 this period", f"{len(sc):,} records, newest first."):
+                rec = sc[["Date", "Lot ID", "Model", "Round", "Defect Type", "Defect", "Qty"]].sort_values("Date", ascending=False)
+                show_table(rec, height=330)
+            if st.button("Clear selection"):
+                st.rerun()
+        else:
+            section("Pareto table", "click a bar above to drill down")
+            tab = pt.reset_index().rename(columns={level: level, "cur": "This period", "prev": "Previous period",
+                                                   "chg": "Change", "pct": "Change %", "share": "Share %", "cum": "Cumulative %"})
+            tab[["This period", "Previous period", "Change"]] = tab[["This period", "Previous period", "Change"]].astype(int)
+            show_table(tab, {"Change": lambda v: f"{v:+,.0f}", "Change %": lambda v: f"{v:+.0f}%",
+                             "Share %": lambda v: f"{v:.1f}%", "Cumulative %": lambda v: f"{v:.1f}%"}, height=420)
+
+        st.write("")
+        section("More defect analysis", "selected date range")
         l, r = st.columns(2)
         with l:
             sample_by_model = b.groupby("Model")["Sample Inspected"].sum()
@@ -259,17 +400,11 @@ with tab2:
             order = d.groupby("WW")["Date"].min().sort_values().index
             fig = go.Figure()
             for i, t in enumerate(sorted(tr["Defect Type"].unique())):
-                s = tr[tr["Defect Type"] == t].set_index("WW")["Qty"].reindex(order, fill_value=0)
-                fig.add_bar(x=order, y=s.values, name=t, marker_color=TYPE_COLORS[i % len(TYPE_COLORS)])
+                s_ = tr[tr["Defect Type"] == t].set_index("WW")["Qty"].reindex(order, fill_value=0)
+                fig.add_bar(x=order, y=s_.values, name=t, marker_color=TYPE_COLORS[i % len(TYPE_COLORS)])
             fig.update_layout(barmode="stack")
             with card("Defects by work week and type", "Weekly defect quantity split by defect type."):
                 st.plotly_chart(style(fig, 360))
-
-        top_def = p.head(10).reset_index()
-        top_def.columns = [level, "Qty"]
-        top_def["Share %"] = (top_def["Qty"] / p.sum() * 100).round(1)
-        section("Top 10")
-        st.dataframe(top_def, hide_index=True)
 
 # ---------------------------------------------------------------- lots
 with tab3:
@@ -278,21 +413,20 @@ with tab3:
     if open_b.empty:
         st.success("No open batches in the selected period.")
     else:
-        st.dataframe(open_b[["Date", "Model", "Lots Inspected", "Lots Accepted", "Lots Pending",
-                             "Inspection Rounds", "Days Since", "Inspector"]]
-                     .rename(columns={"Days Since": "Days since inspection"}),
-                     hide_index=True, column_config={"Date": st.column_config.DateColumn(format="DD-MMM-YY")})
+        show_table(open_b[["Date", "Model", "Lots Inspected", "Lots Accepted", "Lots Pending",
+                           "Inspection Rounds", "Days Since", "Inspector"]]
+                   .rename(columns={"Days Since": "Days since inspection"}), height=300)
 
     section("All batches")
     cols = ["Date", "WW", "Month", "Quarter", "Model", "Inspector", "Lots Inspected"] + \
            [f"Acc {r}" for r in ["Fresh", "x1", "x2", "x3"]] + \
            ["Total Lot Buy Off", "Status", "Sample Inspected", "Qty Defects"]
     t = b[cols].copy()
+    t["Month"] = b["Date"].dt.strftime("%b-%y")
     t["LAR %"] = (b["Acc Fresh"] / b["Lots Inspected"].where(b["Lots Inspected"] > 0) * 100).round(1)
     t["DPPM"] = (b["Qty Defects"] / b["Sample Inspected"].where(b["Sample Inspected"] > 0) * 1e6).round(0)
     t = t.rename(columns={"Acc Fresh": "Accepted Fresh", "Acc x1": "Accepted x1",
                           "Acc x2": "Accepted x2", "Acc x3": "Accepted x3"})
-    st.dataframe(t.sort_values("Date", ascending=False), hide_index=True,
-                 column_config={"Date": st.column_config.DateColumn(format="DD-MMM-YY")})
+    show_table(t.sort_values("Date", ascending=False), height=520)
     st.download_button("Download this table (CSV)", t.to_csv(index=False).encode("utf-8"),
                        file_name="oqa_batches.csv", mime="text/csv")
