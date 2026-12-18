@@ -1,0 +1,7 @@
+# Never commit inspection data or credentials
+data/
+*.csv
+*.xlsx
+.streamlit/secrets.toml
+__pycache__/
+.venv/
