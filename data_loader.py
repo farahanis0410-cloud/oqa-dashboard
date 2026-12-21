@@ -33,12 +33,13 @@ def _parse_date(x):
     return pd.to_datetime(x, dayfirst=True, errors="coerce")  # e.g. 17/12/2026
 
 
-def _read_sheet() -> dict:
+def gspread_client():
+    """Read-only Google Sheets client built from the service account in the app secrets."""
     import gspread
     from google.oauth2.service_account import Credentials
 
-    if "gcp_service_account" not in st.secrets or "sheet_id" not in st.secrets:
-        st.error("Secrets are missing `sheet_id` or the `[gcp_service_account]` section. "
+    if "gcp_service_account" not in st.secrets:
+        st.error("Secrets are missing the `[gcp_service_account]` section. "
                  "Open Manage app > Settings > Secrets and paste the template from the README.")
         st.stop()
     info = dict(st.secrets["gcp_service_account"])
@@ -51,10 +52,15 @@ def _read_sheet() -> dict:
                  + "Fields found: " + ", ".join(f"`{k}`" for k in info))
         st.stop()
     creds = Credentials.from_service_account_info(
-        info,
-        scopes=["https://www.googleapis.com/auth/spreadsheets.readonly"],
-    )
-    sh = gspread.authorize(creds).open_by_key(st.secrets["sheet_id"])
+        info, scopes=["https://www.googleapis.com/auth/spreadsheets.readonly"])
+    return gspread.authorize(creds)
+
+
+def _read_sheet() -> dict:
+    if "sheet_id" not in st.secrets:
+        st.error("Secrets are missing `sheet_id` (the OQA Google Sheet).")
+        st.stop()
+    sh = gspread_client().open_by_key(st.secrets["sheet_id"])
     out = {}
     for tab in TABS:
         rows = sh.worksheet(tab).get_all_values(value_render_option="UNFORMATTED_VALUE")

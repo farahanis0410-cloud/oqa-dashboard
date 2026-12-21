@@ -1,4 +1,4 @@
-# OQA DPPM Dashboard (Streamlit)
+# E-Block dashboards (Streamlit): OQA and VMI
 
 Reads the three raw tabs written by the OQA AppSheet app (**Lots**, **Inspections**, **Defects**)
 from the Google Sheet and calculates everything in Python. No extra report tabs and no Apps Script are needed.
@@ -43,6 +43,21 @@ streamlit run app.py
 2. Go to <https://share.streamlit.io>, **New app**, choose the repository, branch `main`, main file `app.py`.
 3. Before deploying, open **Advanced settings > Secrets** and paste the content of your `secrets.toml`.
 4. Deploy. Share the app link with your manager (restrict viewers in the app's Share settings).
+
+## VMI Dashboard (pin force test and pin height)
+
+Second page of the app (sidebar > VMI Dashboard). It reads the Google Sheet "Mechanical Report FVMI":
+
+1. Share that Sheet with the same service-account e-mail (Viewer), and add its id to the secrets as `vmi_sheet_id`.
+2. Tabs used: `Ground Pin`, `Datum Pin`, `Latch Pin`, `Slug Pin`, and the limits tab `Ctrl & Spec Limit By Model`.
+3. Every row of a pin tab is one test (readings `#1`, `#2`, ...). The Mean / Stdev / UCL / LCL / USL / LSL columns in the
+   pin tabs are ignored (misaligned or `#REF!` in places); everything is recalculated from the raw readings.
+4. Limits come only from the limits tab (Model, Description, USL, LSL, UCL, LCL). Empty cell = no limit. If all the limits of
+   a row are the same number (Pull Test 2.25 / 2.25 / 2.25 / 2.25) it is read as a **minimum requirement** (LSL only).
+   Model + Description are matched ignoring case, spaces and punctuation ("Oakmont 2" = "Oakmont2").
+5. Status per model and test: **Alert** = a reading outside spec or Cpk < 1.00, **Watch** = Cpk 1.00 to 1.33 or a sub-group
+   mean beyond UCL/LCL, **OK** = Cpk >= 1.33, **No limit** = no spec in the limits tab.
+6. Offline test: set `VMI_DATA_DIR` to a folder with one CSV per tab (header row included).
 
 ## Notes
 - Data is cached for 5 minutes. The **Refresh data now** button in the sidebar reloads it at once.
