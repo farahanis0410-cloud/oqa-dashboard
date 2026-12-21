@@ -59,6 +59,9 @@ st.markdown(f'<div class="summary" style="padding-top:.2rem">Showing {t["Date"].
             f'({len(t):,} tests, {int(t["n"].sum()):,} readings). Limits are read from the "Ctrl &amp; Spec Limit By Model" tab'
             + (f"; <b>{no_lim}</b> model/test combination{'s have' if no_lim != 1 else ' has'} no limit set yet." if no_lim else ".") + "</div>",
             unsafe_allow_html=True)
+if t_all.attrs.get("skipped"):
+    st.caption(f"{t_all.attrs['skipped']:,} test rows were skipped because their date is missing or not a valid date "
+               "(for example 'Jan-25'). Fix the Date cell in the pin tab to include them.")
 
 # ---------------------------------------------------------------- focus selectors
 st.markdown('<div class="sec" style="margin:1rem 0 .2rem"><span class="t" style="font-size:1rem">Focus</span>'

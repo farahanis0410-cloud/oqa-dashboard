@@ -37,6 +37,15 @@ def _clean_test(s) -> str:
     return re.sub(r"\s*\(", " (", s)
 
 
+def _safe_date(x):
+    """Date, or NaT when the cell is empty, unreadable or outside 2000-2100 (typos such as 'Jan-25')."""
+    try:
+        d = _parse_date(x)
+    except Exception:
+        return pd.NaT
+    return d if pd.notna(d) and 2000 <= d.year <= 2100 else pd.NaT
+
+
 def _num(x):
     try:
         v = float(str(x).replace(",", "").strip())
@@ -98,7 +107,7 @@ def _parse_pin_tab(rows, pin_type: str) -> pd.DataFrame:
         return pd.Series([""] * len(df), index=df.index)
 
     out = pd.DataFrame({
-        "Date": col("date").map(_parse_date),
+        "Date": pd.to_datetime(col("date").map(_safe_date), errors="coerce"),
         "Shift": col("shift").astype(str).str.strip(),
         "WW": col("week").astype(str).str.strip(),
         "Model": col("model").astype(str).str.strip(),
@@ -113,7 +122,10 @@ def _parse_pin_tab(rows, pin_type: str) -> pd.DataFrame:
         out["Test"] = "Push Test (SP)"
     vals = df[sample_idx].apply(lambda s: s.map(_num)).to_numpy(dtype=float)
     out["Values"] = [list(v[~np.isnan(v)]) for v in vals]
-    return out[out["Date"].notna() & (out["Model"] != "") & (out["Values"].map(len) > 0)]
+    has_data = (out["Model"] != "") & (out["Values"].map(len) > 0)
+    bad = has_data & out["Date"].isna()           # a test with readings but no usable date
+    out.attrs["skipped"] = int(bad.sum())
+    return out[has_data & out["Date"].notna()]
 
 
 @st.cache_data(ttl=300, show_spinner="Loading VMI pin test data...")
@@ -123,6 +135,7 @@ def load_vmi() -> pd.DataFrame:
     frames = [f for f in frames if not f.empty]
     if not frames:
         return pd.DataFrame()
+    skipped = sum(f.attrs.get("skipped", 0) for f in frames)
     t = pd.concat(frames, ignore_index=True)
     t["Model"] = t["Model"].str.replace(r"\s+", " ", regex=True)
     t["TestType"] = np.where(t["Test"].str.contains(r"^(?:pull|push)", case=False, regex=True), "Force", "Height")
@@ -138,7 +151,9 @@ def load_vmi() -> pd.DataFrame:
     t = t.merge(lim, on=["mkey", "tkey"], how="left").drop(columns=["mkey", "tkey"])
     t["Fail"] = ((t["LSL"].notna() & (t["Min"] < t["LSL"])) | (t["USL"].notna() & (t["Max"] > t["USL"])))
     t["HasLimit"] = t[["USL", "LSL"]].notna().any(axis=1)
-    return t.sort_values(["Date", "Model", "Test"]).reset_index(drop=True).assign(Seq=lambda d: range(len(d)))
+    t = t.sort_values(["Date", "Model", "Test"]).reset_index(drop=True).assign(Seq=lambda d: range(len(d)))
+    t.attrs["skipped"] = skipped
+    return t
 
 
 # ---------------------------------------------------------------- statistics
